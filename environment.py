@@ -30,6 +30,8 @@ TIME_PENALTY = 0.01
 WIN_REWARD = 100.0
 LOSS_PENALTY = 100.0
 
+AIRBORNE_DAMAGE_BONUS = 2.0
+
 recovery_map = {"light": 8, "heavy": 18, "jump_attack": 10}
 
 ATTACK_DATA = {
@@ -406,6 +408,10 @@ class BossFightEnv:
         #damage delt to the player - good
         damage_dealt = self.prev_player_hp - self.player['hp']
         reward += damage_dealt * DAMAGE_DEALT_WEIGHT
+
+        #BONUS: damaging the player while they're airborne (rewards anti-air)
+        if damage_dealt > 0 and not self.player['onGround']:
+            reward += damage_dealt * AIRBORNE_DAMAGE_BONUS
 
         #damage delt to the boss - bad
         damage_taken = self.prev_boss_hp - self.boss['hp']

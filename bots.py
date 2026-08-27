@@ -7,25 +7,27 @@ class JumperBot:
 
     def choose_action(self, env):
         player = env.player
+        boss = env.boss
 
         if player['rect'].centerx < env.boss['rect'].centerx:
             toward = 'move_right'
         else:
             toward = 'move_left'
 
-        #if airborne, sometimes throw out a jump attack
+        distance = abs(player['rect'].centerx - boss['rect'].centerx)
+
+        #if airborne, attack the boss. Otherwise, close in
         if not player['onGround']:
-            if random.random() < 0.05:
+            if distance < 120:
                 return 'jump_attack'
-            return 'nothing'
+            return toward
         
         #on the ground, jump most of the itmer
+        if distance < 150:
+            if random.random() < 0.6:
+                return 'jump'    
         if random.random() < 0.15:
             return 'jump'
-        
-        #sometimes throw a normal attack cause no player is only jumping
-        if random.random() < 0.05:
-            return 'light'
         
         #otherwise drift towards the boss
         return toward
