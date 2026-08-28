@@ -64,9 +64,9 @@ STATE_SIZE = 8
 
 class BossFightEnv:
     def __init__(self, render=False, opponent_bot = None):
-        self.render = render
+        self.render_enabled = render
         self.opponent_bot = opponent_bot
-        if self.render:
+        if self.render_enabled:
             self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
             self.clock = pygame.time.Clock()
         self.reset()
@@ -428,4 +428,33 @@ class BossFightEnv:
         self.prev_boss_hp = self.boss['hp']
 
         return reward
+
+    def render(self):
+        if not self.render_enabled:
+            return
+
+        self.screen.fill(GRAY)
+        pygame.draw.rect(self.screen, (100, 100, 110), (0, FLOOR, WIDTH, HEIGHT - FLOOR))
+
+        #health bars
+        self._draw_health_bar(20, HEIGHT - 40, self.player['hp'], self.player['max_hp'], 200, 20, GREEN)
+        self._draw_health_bar(WIDTH // 2 - 150, 20, self.boss['hp'], self.boss['max_hp'], 300, 20, RED)
+
+        #fighters
+        pygame.draw.rect(self.screen, BLUE, self.player['rect'])
+        pygame.draw.rect(self.screen, RED, self.boss['rect'])
+
+        # show the boss' state as text so you can see what it's doing
+        font = pygame.font.SysFont("monospace", 20)
+        label = font.render(f"boss: {self.boss['state']} ({self.boss['attack_type']})", True, WHITE)
+        self.screen.blit(label, (20, 60))
+
+        pygame.display.flip()
+        self.clock.tick(FPS)
+
+    def _draw_health_bar(self, x, y, current, maximum, width, height, color):
+        ratio = max(current, 0) / maximum
+        pygame.draw.rect(self.screen, (80, 80, 80), (x, y, width, height))
+        pygame.draw.rect(self.screen, color, (x, y, int(width * ratio), height))
+        pygame.draw.rect(self.screen, WHITE, (x, y, width, height), 2)
 

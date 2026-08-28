@@ -4,7 +4,7 @@ from agent import Agent
 from bots import JumperBot
 from environment import STATE_SIZE, ACTION_SIZE, ACTION_MAP
 
-NUM_EPISODES = 500
+NUM_EPISODES = 2000
 MAX_STEPS = 2000
 TARGET_UPDATE = 1000
 
@@ -21,9 +21,29 @@ def train():
         state = env.reset()
         total_reward = 0
 
-        for t in range(MAX_STEPS): #frames within a fight
-            action = agent.choose_action(state)
+        decision_state = state
+        decision_action = 0
+        accumulated_reward = 0
 
+        for t in range(MAX_STEPS): #frames within a fight
+            #The boss only truly decides when idle; otherwise it's committed
+            boss_is_idle = (env.boss['state'] == 'idle')
+
+            if boss_is_idle:
+                #Store the PREVIOUS decision's experience (now that it's resolved)
+                agent.buffer.push(decision_state, decision_action, accumulated_reward, state, False)
+                agent.learn()
+
+                #start a NEW decision
+                action = agent.choose_action(state)
+                decision_state = state
+                decision_action = action
+                accumulated_reward = 0
+            else:
+                # committed - keep doing the same move, don't re-choose
+                action = decision_action
+
+            #log split (keep your action counter here if you want)
             move = ACTION_MAP[action]
             if env.player['onGround']:
                 grounded_actions[move] = grounded_actions.get(move, 0) + 1
@@ -31,19 +51,20 @@ def train():
                 airborne_actions[move] = airborne_actions.get(move, 0) + 1
 
             next_state, reward, done = env.step(action)
-
-            agent.buffer.push(state, action, reward, next_state, done)
-            agent.learn()
-
-            state = next_state
+            accumulated_reward += reward
             total_reward += reward
+            state = next_state
             step_count += 1
 
-            #periodically sync the target net to the policy net
             if step_count % TARGET_UPDATE == 0:
                 agent.target_net.load_state_dict(agent.policy_net.state_dict())
 
-            if done: break
+            if done:
+                #store the final decision's experience with done=True
+                agent.buffer.push(decision_state, decision_action, accumulated_reward, state, True)
+                agent.learn()
+                break
+
 
         #progress report every 50 episodes
         if episode % 10 == 0:
