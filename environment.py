@@ -26,7 +26,7 @@ JUMP_VELOCITY = -12
 
 DAMAGE_DEALT_WEIGHT = 1.0
 DAMAGE_TAKEN_WEIGHT = 1.0
-TIME_PENALTY = 0.01
+TIME_PENALTY = 0.1 #per frame. Too small and the boss learns to stand still instead of risking a loss
 WIN_REWARD = 100.0
 LOSS_PENALTY = 100.0
 
