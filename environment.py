@@ -60,7 +60,10 @@ ACTION_MAP = {
     6: 'feint',
 }
 ACTION_SIZE = len(ACTION_MAP)
-STATE_SIZE = 8
+STATE_SIZE = 13
+
+MAX_FRAMES = 90 * FPS #a fight that lasts longer than this is a draw
+IDLE_HOLD_FRAMES = 5 #how long choosing 'idle' lasts before the boss chooses again
 
 class BossFightEnv:
     def __init__(self, render=False, opponent_bot = None):
@@ -111,6 +114,8 @@ class BossFightEnv:
         }
         self.prev_player_hp = self.player['hp']
         self.prev_boss_hp = self.boss['hp']
+        self.frame = 0
+        self.winner = None #'boss', 'player' or 'draw' once the fight ends
         return self.get_state()
 
     def get_state(self):
@@ -126,6 +131,14 @@ class BossFightEnv:
 
         # Style Vector Appended Here Later
 
+        #where everyone is and how the player is moving
+        bossX = self.boss['rect'].centerx / WIDTH #tells the boss how close it is to a wall
+        playerHeight = (FLOOR - self.player['rect'].bottom) / HEIGHT
+        playerVelY = self.player['vel_y'] / abs(JUMP_VELOCITY)
+        playerInvincible = self.player['invincible_timer'] / 40
+        playerOnLeft = self.player['rect'].centerx < self.boss['rect'].centerx
+        playerFacingBoss = int((self.player['facing'] == 'right') == playerOnLeft)
+
         return [
             horizontalDistance,
             bossHp,
@@ -135,10 +148,31 @@ class BossFightEnv:
             playerParrying,
             playerRecovery,
             playerParryRecovery,
+            bossX,
+            playerHeight,
+            playerVelY,
+            playerInvincible,
+            playerFacingBoss,
         ]
+
+    def step_decision(self, action):
+        #one boss choice = one whole attack. The boss can't change its mind mid-attack,
+        #so run frames until it is free to choose again and add up the reward.
+        total_reward = 0.0
+        frames = 0
+        while True:
+            state, reward, done = self.step(action)
+            total_reward += reward
+            frames += 1
+            if done:
+                break
+            if self.boss['state'] == 'idle' and (action != 0 or frames >= IDLE_HOLD_FRAMES):
+                break
+        return state, total_reward, done
 
     def step(self, action):
         #apply the boss' action, advance one frame, return (state, reward, done)
+        self.frame += 1
         self.player['vel_y'] += GRAVITY
         self.player['rect'].y += self.player['vel_y']
         if (self.player['rect'].bottom >= FLOOR):
@@ -166,7 +200,6 @@ class BossFightEnv:
             if self.player['parry_active']:
                 if not self.player['parry_used']:
                     self.player['parry_recovery_timer'] = 25
-                    print("Parry whiffed!")
                 self.player['parry_active'] = False
                 self.player['parry_used'] = False
         if self.player['parry_recovery_timer'] > 0:
@@ -353,7 +386,17 @@ class BossFightEnv:
                     self.player['attack_landed'] = True
 
         # --- done check + return ---
-        done = self.player['hp'] <= 0 or self.boss['hp'] <= 0
+        player_dead = self.player['hp'] <= 0
+        boss_dead = self.boss['hp'] <= 0
+        if player_dead and boss_dead:
+            self.winner = 'draw'
+        elif player_dead:
+            self.winner = 'boss'
+        elif boss_dead:
+            self.winner = 'player'
+        elif self.frame >= MAX_FRAMES:
+            self.winner = 'draw'
+        done = self.winner is not None
         reward = self.calculate_reward()
         return self.get_state(), reward, done
     

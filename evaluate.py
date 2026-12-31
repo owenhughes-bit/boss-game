@@ -1,30 +1,56 @@
-import torch
-from environment import BossFightEnv, STATE_SIZE, ACTION_SIZE
-from agent import Agent
-from bots import JumperBot
-def evaluate(num_fights=100):
-    env = BossFightEnv(opponent_bot=JumperBot())
-    agent = Agent(STATE_SIZE, ACTION_SIZE)
-    agent.policy_net.load_state_dict(torch.load("boss_model.pth"))
-    agent.policy_net.eval()
-    agent.epsilon = 0.0
+"""Measures how often a boss wins against each opponent. Run: python evaluate.py
 
+Prints random and single-move bosses, then your trained boss if boss_model.pth exists.
+"""
+import os
+import random
+
+import torch
+
+from agent import Agent
+from bots import ALL_BOTS
+from environment import ACTION_MAP, ACTION_SIZE, STATE_SIZE, BossFightEnv
+
+FIGHTS = 500
+MODEL_PATH = "boss_model.pth"
+
+
+def win_rate(choose_action, bot_class, fights=FIGHTS):
+    #choose_action takes the state and returns an action number. Draws don't count as wins.
     wins = 0
-    boss_hp_total = 0
-    for fight in range(num_fights):
+    for i in range(fights):
+        random.seed(i) #same starting positions for every boss, so the comparison is fair
+        env = BossFightEnv(opponent_bot=bot_class())
         state = env.reset()
         done = False
-        steps = 0
-        while not done and steps < 2000:
-            action = agent.choose_action(state)
-            state, reward, done = env.step(action)
-            steps += 1
-        if env.boss['hp'] > 0 and env.player['hp'] <= 0:
-            wins += 1
-            boss_hp_total += max(env.boss['hp'], 0)
+        while not done:
+            state, _, done = env.step_decision(choose_action(state))
+        wins += env.winner == 'boss'
+    return wins / fights
 
-    print(f"Boss won {wins}/{num_fights} fights ({100*wins/num_fights:.0f}%)")
-    print(f"Average boss HP at end: {boss_hp_total/num_fights:.1f} / 200")
+
+def print_row(name, choose_action):
+    rates = [win_rate(choose_action, bot) for bot in ALL_BOTS]
+    cells = "".join(f"{rate:>10.1%}" for rate in rates + [sum(rates) / len(rates)])
+    print(f"{name:<14}{cells}", flush=True)
+
+
+def load_trained_agent():
+    agent = Agent(STATE_SIZE, ACTION_SIZE)
+    agent.policy_net.load_state_dict(torch.load(MODEL_PATH))
+    agent.policy_net.eval()
+    agent.epsilon = 0.0 #no random moves, only what it learned
+    return agent
+
+
+def evaluate():
+    print(f"{'boss':<14}" + "".join(f"{bot.name:>10}" for bot in ALL_BOTS) + f"{'average':>10}")
+    print_row("random", lambda state: random.randrange(ACTION_SIZE))
+    for number, move in ACTION_MAP.items():
+        print_row("only " + move, lambda state, number=number: number)
+    if os.path.exists(MODEL_PATH):
+        print_row("trained", load_trained_agent().choose_action)
+
 
 if __name__ == "__main__":
     evaluate()
