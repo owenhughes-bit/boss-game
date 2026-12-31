@@ -6,13 +6,14 @@ import torch.optim as optim
 
 from environment import STATE_SIZE, ACTION_SIZE #input and output size
 
-LEARNING_RATE = 0.001
+LEARNING_RATE = 0.0005
 EPSILON_START = 1.0
 EPSILON_END = 0.05
 EPSILON_DECAY = 0.9999
-GAMMA = 0.99
+GAMMA = 0.999 #discount per FRAME, so standing still for 100 frames is discounted as much as a 100-frame attack
+REWARD_SCALE = 0.01 #keeps the numbers the network predicts small, which keeps learning steady
 BATCH_SIZE = 64
-TARGET_UPDATE = 1000
+TARGET_UPDATE = 500 #learning steps between copies of policy_net into target_net
 
 
 class DQN(nn.Module): #every pytorch network is a class that inherits from nn.Module (the base class)
@@ -31,11 +32,11 @@ class DQN(nn.Module): #every pytorch network is a class that inherits from nn.Mo
 
 
 class ReplayBuffer: #grabs a random handful from across all stored history to keep sample diverse and training stable.
-    def __init__(self, capacity=10000):
+    def __init__(self, capacity=50000):
         self.buffer = deque(maxlen=capacity)
 
-    def push(self, state, action, reward, next_state, done):
-        self.buffer.append((state, action, reward, next_state, done))
+    def push(self, state, action, reward, next_state, done, frames):
+        self.buffer.append((state, action, reward, next_state, done, frames))
 
     def sample(self, batch_size):
         return random.sample(self.buffer, batch_size)
@@ -58,6 +59,7 @@ class Agent:
 
         #epsilon (exploration) schedule
         self.epsilon = EPSILON_START
+        self.learn_steps = 0
 
     def choose_action(self, state):
         #explore: random action with probability epsilon
@@ -74,31 +76,40 @@ class Agent:
         if len(self.buffer) < BATCH_SIZE:
             return
 
-        #grab a random batch and split it into its five parts
+        #grab a random batch and split it into its six parts
         batch = self.buffer.sample(BATCH_SIZE)
-        states, actions, rewards, next_states, dones = zip(*batch) #turns a list of 64 five-tuples into five lists of 64, all states together
+        states, actions, rewards, next_states, dones, frames = zip(*batch) #turns a list of 64 six-tuples into six lists of 64, all states together
 
         #convert each part into a tensor
         states = torch.tensor(states, dtype=torch.float32)
         actions = torch.tensor(actions,dtype=torch.int64)
-        rewards = torch.tensor(rewards, dtype=torch.float32)
+        rewards = torch.tensor(rewards, dtype=torch.float32) * REWARD_SCALE
         next_states = torch.tensor(next_states, dtype=torch.float32)
         dones = torch.tensor(dones, dtype=torch.float32)
+        frames = torch.tensor(frames, dtype=torch.float32)
 
         #what the policy net CURRENTLY predicts for the actions we actually took, 64 numbers (for 64 states)
         current_q = self.policy_net(states).gather(1, actions.unsqueeze(1)).squeeze(1)
 
         #what the target SHOULD be: reward + discounted best next-state value
         with torch.no_grad():
-            max_next_q = self.target_net(next_states).max(1)[0]
-            target_q = rewards + GAMMA * max_next_q * (1 - dones)
+            #policy_net picks the best next move and target_net scores it (double DQN).
+            #letting one network do both makes it overrate moves that got lucky.
+            best_next = self.policy_net(next_states).argmax(1, keepdim=True)
+            next_q = self.target_net(next_states).gather(1, best_next).squeeze(1)
+            target_q = rewards + GAMMA ** frames * next_q * (1 - dones)
 
-        loss = nn.functional.mse_loss(current_q, target_q)
+        loss = nn.functional.smooth_l1_loss(current_q, target_q)
 
         #adjust the weights to reduce that wrongness
         self.optimizer.zero_grad() # clears out gradient info from last step
         loss.backward() # this is the backward pass. Makes autograd walk back throug hevery operation (grad_fn tags) computing wrongness weight for every grade
         self.optimizer.step() #takes the gradients from loss.backward() and nudges every weight a little in teh direction that recues the loss
+
+        #refresh the target net every so often
+        self.learn_steps += 1
+        if self.learn_steps % TARGET_UPDATE == 0:
+            self.target_net.load_state_dict(self.policy_net.state_dict())
 
         #decay epsilon (explore less over time)
         if self.epsilon > EPSILON_END:
