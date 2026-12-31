@@ -19,7 +19,7 @@ def watch():
             action = agent.choose_action(state)
             state, reward, done = env.step(action)
             env.render()
-            step += 1
+            steps += 1
 
         print (f"Fight {fight+1}: boss hp {env.boss['hp']}, player hp {env.player['hp']}")
 

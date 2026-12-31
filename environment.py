@@ -67,8 +67,10 @@ class BossFightEnv:
         self.render_enabled = render
         self.opponent_bot = opponent_bot
         if self.render_enabled:
+            pygame.font.init()
             self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
             self.clock = pygame.time.Clock()
+            self.font = pygame.font.SysFont("monospace", 20)
         self.reset()
 
     def reset(self):
@@ -445,8 +447,7 @@ class BossFightEnv:
         pygame.draw.rect(self.screen, RED, self.boss['rect'])
 
         # show the boss' state as text so you can see what it's doing
-        font = pygame.font.SysFont("monospace", 20)
-        label = font.render(f"boss: {self.boss['state']} ({self.boss['attack_type']})", True, WHITE)
+        label = self.font.render(f"boss: {self.boss['state']} ({self.boss['attack_type']})", True, WHITE)
         self.screen.blit(label, (20, 60))
 
         pygame.display.flip()
