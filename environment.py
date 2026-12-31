@@ -30,6 +30,8 @@ TIME_PENALTY = 0.01
 WIN_REWARD = 100.0
 LOSS_PENALTY = 100.0
 
+AIRBORNE_DAMAGE_BONUS = 2.0
+
 recovery_map = {"light": 8, "heavy": 18, "jump_attack": 10}
 
 ATTACK_DATA = {
@@ -65,11 +67,13 @@ IDLE_HOLD_FRAMES = 5 #how long choosing 'idle' lasts before the boss chooses aga
 
 class BossFightEnv:
     def __init__(self, render=False, opponent_bot = None):
-        self.render = render
+        self.render_enabled = render
         self.opponent_bot = opponent_bot
-        if self.render:
+        if self.render_enabled:
+            pygame.font.init()
             self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
             self.clock = pygame.time.Clock()
+            self.font = pygame.font.SysFont("monospace", 20)
         self.reset()
 
     def reset(self):
@@ -124,6 +128,8 @@ class BossFightEnv:
         playerParrying = int(self.player['parry_active'])
         playerRecovery = int(self.player['recovery_timer'] > 0)
         playerParryRecovery = int(self.player['parry_recovery_timer'] > 0)
+
+        # Style Vector Appended Here Later
 
         #where everyone is and how the player is moving
         bossX = self.boss['rect'].centerx / WIDTH #tells the boss how close it is to a wall
@@ -448,6 +454,10 @@ class BossFightEnv:
         damage_dealt = self.prev_player_hp - self.player['hp']
         reward += damage_dealt * DAMAGE_DEALT_WEIGHT
 
+        #BONUS: damaging the player while they're airborne (rewards anti-air)
+        if damage_dealt > 0 and not self.player['onGround']:
+            reward += damage_dealt * AIRBORNE_DAMAGE_BONUS
+
         #damage delt to the boss - bad
         damage_taken = self.prev_boss_hp - self.boss['hp']
         reward -= damage_taken * DAMAGE_TAKEN_WEIGHT
@@ -463,4 +473,32 @@ class BossFightEnv:
         self.prev_boss_hp = self.boss['hp']
 
         return reward
+
+    def render(self):
+        if not self.render_enabled:
+            return
+
+        self.screen.fill(GRAY)
+        pygame.draw.rect(self.screen, (100, 100, 110), (0, FLOOR, WIDTH, HEIGHT - FLOOR))
+
+        #health bars
+        self._draw_health_bar(20, HEIGHT - 40, self.player['hp'], self.player['max_hp'], 200, 20, GREEN)
+        self._draw_health_bar(WIDTH // 2 - 150, 20, self.boss['hp'], self.boss['max_hp'], 300, 20, RED)
+
+        #fighters
+        pygame.draw.rect(self.screen, BLUE, self.player['rect'])
+        pygame.draw.rect(self.screen, RED, self.boss['rect'])
+
+        # show the boss' state as text so you can see what it's doing
+        label = self.font.render(f"boss: {self.boss['state']} ({self.boss['attack_type']})", True, WHITE)
+        self.screen.blit(label, (20, 60))
+
+        pygame.display.flip()
+        self.clock.tick(FPS)
+
+    def _draw_health_bar(self, x, y, current, maximum, width, height, color):
+        ratio = max(current, 0) / maximum
+        pygame.draw.rect(self.screen, (80, 80, 80), (x, y, width, height))
+        pygame.draw.rect(self.screen, color, (x, y, int(width * ratio), height))
+        pygame.draw.rect(self.screen, WHITE, (x, y, width, height), 2)
 
