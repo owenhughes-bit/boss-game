@@ -115,6 +115,7 @@ class BossFightEnv:
         self.prev_player_hp = self.player['hp']
         self.prev_boss_hp = self.boss['hp']
         self.frame = 0
+        self.hitboxes = [] #attack areas this frame, as (rect, color), for drawing
         self.winner = None #'boss', 'player' or 'draw' once the fight ends
         return self.get_state()
 
@@ -173,6 +174,7 @@ class BossFightEnv:
     def step(self, action):
         #apply the boss' action, advance one frame, return (state, reward, done)
         self.frame += 1
+        self.hitboxes = []
         self.player['vel_y'] += GRAVITY
         self.player['rect'].y += self.player['vel_y']
         if (self.player['rect'].bottom >= FLOOR):
@@ -330,6 +332,8 @@ class BossFightEnv:
                         SLAM_REACH_UP + 40,
                     )
 
+            self.hitboxes.append((boss_hitbox, RED))
+
             # does it connect?
             if boss_hitbox.colliderect(self.player['rect']) and self.player['invincible_timer'] == 0:
                 if self.player['parry_active'] and not self.player['parry_used']:
@@ -380,6 +384,7 @@ class BossFightEnv:
                         p_attack['height'],
                     )
 
+                self.hitboxes.append((hitbox, GREEN))
                 if hitbox.colliderect(self.boss['rect']) and self.boss['hit_cooldown'] == 0:
                     self.boss['hp'] -= p_attack['damage']
                     self.boss['hit_cooldown'] = total_frames
@@ -477,7 +482,11 @@ class BossFightEnv:
     def render(self):
         if not self.render_enabled:
             return
+        self.draw()
+        pygame.display.flip()
+        self.clock.tick(FPS)
 
+    def draw(self):
         self.screen.fill(GRAY)
         pygame.draw.rect(self.screen, (100, 100, 110), (0, FLOOR, WIDTH, HEIGHT - FLOOR))
 
@@ -487,14 +496,18 @@ class BossFightEnv:
 
         #fighters
         pygame.draw.rect(self.screen, BLUE, self.player['rect'])
-        pygame.draw.rect(self.screen, RED, self.boss['rect'])
+        if self.player['parry_active']:
+            pygame.draw.rect(self.screen, WHITE, self.player['rect'], 3)
+        #the boss flashes white while it winds up, and stays white while stunned
+        flashing = self.boss['state'] == 'windup' and self.boss['state_timer'] % 6 < 3
+        boss_color = WHITE if flashing or self.boss['state'] == 'stunned' else RED
+        pygame.draw.rect(self.screen, boss_color, self.boss['rect'])
+        for hitbox, color in self.hitboxes:
+            pygame.draw.rect(self.screen, color, hitbox, 2)
 
         # show the boss' state as text so you can see what it's doing
         label = self.font.render(f"boss: {self.boss['state']} ({self.boss['attack_type']})", True, WHITE)
         self.screen.blit(label, (20, 60))
-
-        pygame.display.flip()
-        self.clock.tick(FPS)
 
     def _draw_health_bar(self, x, y, current, maximum, width, height, color):
         ratio = max(current, 0) / maximum
